@@ -37,6 +37,7 @@ A project profile tells the skill what "fast enough" and "allowed" mean for one 
 
 ## Review settings
 - Lenses always on: db, security
-- Report folder: docs/preflight/
+- Base branch: staging
+- Report folder: docs/design-reviews/ (leave this out to save reports outside the repository)
 - Issue tracker: Jira, project key ACME
 ```

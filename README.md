@@ -10,6 +10,8 @@
   *Example: "send a welcome email on sign-up" is planned inside the request, adding about 400 ms to every sign-up.*
 - 🏛️ **Architecture:** fit with existing patterns, module boundaries, hard-coded values, idempotency.
   *Example: the ticket would add a second HTTP client when the project already wraps one in `lib/http.ts`.*
+- 🖥️ **Frontend:** component reuse, loading and error states, request races, unsaved changes, accessibility, translations.
+  *Example: the user leaves while a report is being built, and coming back starts a second build.*
 - 🔒 **Security:** authorisation, tenant isolation, data exposure.
   *Example: a new `GET /invoices/:id` checks the role, but not that the invoice belongs to the caller's company.*
 - 🧪 **Reliability:** tests for each acceptance criterion, rollback, failure modes, observability.
@@ -24,7 +26,7 @@ Every finding points to a file and line, or to a measurement. When the best desi
 > /design-preflight ACME-142
 
 # Design preflight: ACME-142 — Export invoices to CSV
-Source: Jira ACME-142 · Mode: pre · Scale assumed: 120 tenants, largest 400k invoices
+Source: Jira ACME-142 · Mode: pre · Depth: Standard (new feature) · Scale assumed: 120 tenants, largest 400k invoices
 
 ## What the ticket asks
 Finance managers need to download all invoices for a date range as a CSV,
@@ -35,17 +37,25 @@ Who uses it: finance managers in each tenant · Out of scope: PDF export
 The export can use the existing job worker, but as written it loads every invoice
 inside the request. Moving it to a background job is the one change that matters most.
 
-| # | Severity | Finding                             | Evidence                               | Fix                         | Effort | Priority | Status              |
-|---|----------|-------------------------------------|----------------------------------------|-----------------------------|--------|----------|---------------------|
-| 1 | Blocker  | Export runs inside the HTTP request | src/invoices/router.ts:88 (Observed)   | Background job + streaming  | M      | 10       | Open                |
-| 2 | Should   | No index for (tenant_id, issued_at) | EXPLAIN: 2.1 s → 14 ms (Measured)      | Composite index             | S      | 20       | Conflicts with #57  |
-| 3 | Should   | N+1 on customer names               | src/invoices/service.ts:140 (Observed) | One query with a join       | S      | 16       | Open                |
+| # | Severity | Finding                             | Where                       | Evidence         | Effort | Status            |
+|---|----------|-------------------------------------|-----------------------------|------------------|--------|-------------------|
+| 1 | Blocker  | Export runs inside the HTTP request | src/invoices/router.ts:88   | Read, High       | M      | Open              |
+| 2 | Should   | No index for (tenant_id, issued_at) | prisma/schema.prisma:212    | Measured, High   | S      | Conflicts PR #57  |
+| 3 | Should   | N+1 on customer names               | src/invoices/service.ts:140 | Read, High       | S      | Open              |
 
-### 1. Export runs inside the HTTP request
-- Where: src/invoices/router.ts:88 · Lens: latency · Evidence: Observed · Status: Open
+1. Export runs inside the HTTP request
 - Problem: 400k rows (about 180 MB) built in memory; the load balancer times out at 60 s.
 - Fix: an invoice_export job on the existing jobs table, rows streamed to storage in batches.
 - Verify by: a test with 50k seeded invoices keeps memory under 100 MB.
+
+## Implementation plan
+1. Agree one index with PR #57 — prisma/schema.prisma
+2. Add the invoice_export job and the streamed query — src/jobs/worker.ts, src/invoices/service.ts
+3. Add the endpoint that starts the job — src/invoices/router.ts
+- Migration: one index, created concurrently; rollback drops it
+- Environment variables: none
+- Tests to write: large export, wrong tenant, retry after a failed job
+- Depends on: PR #57
 
 ## In-flight work
 | PR  | Item              | Branch → base           | Overlaps             | Note                               |
@@ -189,13 +199,30 @@ Write them after the ticket, or say them in plain words ("be strict", "only the 
 | Option | What it does | When to use it |
 |---|---|---|
 | *(none)* | Pre-implementation review of the ticket against the code | You picked up a ticket and want to know the best way to build it before you start. |
-| `--diff [base]` | Review the current branch against the ticket: which acceptance criteria are done, partial, missing or untested, plus scope creep | Before opening a pull request, to catch a criterion you forgot. |
+| `--diff [base]` | Review the current branch against the ticket, including work you have not committed: which acceptance criteria are done, partial, missing or untested, scope creep, and whether each problem is new or was already there | Before you commit or open a pull request, to catch a criterion you forgot. |
+| `--quick`, `--deep` | Set the review depth yourself (see [Review depth](#review-depth)) | You want a second look at a risky change, or a fast check of a small one. |
 | `--batch <query>` | Review several tickets (a JQL query, a `gh` search or a list) and rank them by risk | At sprint planning, to see which tickets need a design talk first. |
-| `--lens db,latency` | Run only some lenses: `db`, `latency`, `arch`, `security`, `reliability` | The ticket is a new report, so only the database and speed matter. |
+| `--lens db,latency` | Run only some lenses: `db`, `latency`, `arch`, `frontend`, `security`, `reliability` | The ticket is a new report, so only the database and speed matter. |
 | `--strict` | Only advice that fits your current rules | Close to a release, when new infrastructure is not an option. |
 | `--open` | Think freely, including bigger and more speculative design changes | Planning the next release and open to bigger changes. |
 | `--measure` | Run safe local measurements: `EXPLAIN` on your local database, query counts in tests | You need numbers to convince the team that an index or a fix is worth it. |
-| `--save` | Save the report to `docs/preflight/<ticket>.md` | You want to attach the report to the pull request or share it with the team. |
+| `--save` | Save the full report, outside the repository by default (`~/.design-preflight/reports/<repo>/`) | You want to attach the report to the pull request or share it with the team. |
+
+### Review depth
+
+The skill matches the effort to the risk, and says in the report which depth it chose and why.
+
+| Depth | For | You get |
+|---|---|---|
+| Quick | Wording, styling, a small bug in one place | A few lines: where to change, what to watch out for, what to test |
+| Standard | A feature, an endpoint, a screen | Findings, an implementation plan and proposed changes to the ticket |
+| Deep | Sign-in, permissions, risky migrations, architecture, AI infrastructure | Standard, plus alternatives, rollout and rollback, the change map and all smaller findings |
+
+A change that touches permissions, a migration or personal data is never Quick, however small it looks.
+
+### Which branch `--diff` compares with
+
+The base you name, then the base of the branch's pull request, then `Base branch` in the project profile, then a rule in `AGENTS.md` or `CONTRIBUTING.md`, and the default branch only as a last resort. The report shows the base and the number of files.
 
 ## Project profile
 
@@ -216,6 +243,9 @@ To make the advice match your project, add a `.design-preflight.md` file at the 
 
 ## Decided and rejected proposals
 - 2026-10-02 Redis for sessions: rejected. Revisit at 2k concurrent users.
+
+## Review settings
+- Base branch: staging
 ```
 
 The full template is in [`project-profile-template.md`](skills/design-preflight/references/project-profile-template.md). Without a stated scale, the skill asks one question with a sensible default and notes the assumption in the report.
@@ -225,13 +255,13 @@ The full template is in [`project-profile-template.md`](skills/design-preflight/
 ```text
  Ticket or spec ──► 1. Intake        Jira / GitHub / GitLab / Linear / file / text → Spec Card,
                                      plus open PRs for the ticket and its linked tickets
-                    2. Stack         detect_stack.sh: languages, ORM, database, cache, jobs
+                    2. Depth, stack  Quick, Standard or Deep; languages, ORM, database, cache, jobs
                     3. Change map    entry points, models, services, closest existing pattern, tests
                     4. Gap analysis  already built or in an open PR? conflicts? missing cases? untestable criteria?
-                    5. Lenses        db · latency · arch · security · reliability (in parallel when possible)
+                    5. Lenses        db · latency · arch · frontend · security · reliability (only those that apply)
                     6. Measure       optional, local only
-                    7. Score         impact × confidence ÷ effort
-                    8. Report        what the ticket asks, verdict, top 5 findings, spec changes, decision records
+                    7. Judge         severity, evidence, confidence, effort, and new or already there
+                    8. Report        what the ticket asks, verdict, top 5 findings, implementation plan, spec changes
 ```
 
 Each lens is a separate reference file that the agent reads only when it runs that lens. This keeps the agent's context small and makes the lenses easy to improve one at a time.
@@ -280,10 +310,12 @@ design-preflight/
 │   ├── SKILL.md                     # the workflow the agent follows
 │   ├── references/                  # loaded only when needed
 │   │   ├── intake-adapters.md
+│   │   ├── diff-mode.md
 │   │   ├── stack-detection.md
 │   │   ├── lens-database.md
 │   │   ├── lens-latency.md
 │   │   ├── lens-architecture.md
+│   │   ├── lens-frontend.md
 │   │   ├── lens-security.md
 │   │   ├── lens-reliability.md
 │   │   ├── constraint-challenging.md
@@ -293,6 +325,7 @@ design-preflight/
 │       └── detect_stack.sh          # read-only stack detection
 ├── .claude-plugin/                  # Claude Code plugin and marketplace manifests
 ├── examples/example-report.md
+├── evals/scenarios.md               # six behaviour checks to run by hand before a release
 ├── scripts/validate.sh              # checks the skill before a release
 ├── install.sh
 └── .github/workflows/ci.yml
@@ -312,6 +345,8 @@ Before opening a pull request:
 ./scripts/validate.sh
 shellcheck --severity=warning install.sh scripts/*.sh skills/design-preflight/scripts/*.sh
 ```
+
+If you changed how the skill reviews, also run the matching checks in [`evals/scenarios.md`](evals/scenarios.md).
 
 Keep `SKILL.md` short: put detail in `references/`. The skill description must stay under 500 characters, which is the Codex limit.
 

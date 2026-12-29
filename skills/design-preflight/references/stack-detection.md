@@ -1,6 +1,6 @@
 # Stack detection
 
-Run `scripts/detect_stack.sh <repo-root>`. It prints the languages, frameworks, data layer, cache, background work, infrastructure, test tools and project context files it finds. Then use the tables below.
+Run `scripts/detect_stack.sh <repo-root>`. It prints the languages, frameworks, data layer, cache, background work, infrastructure, test tools and project context files it finds. "None found" only means that no known library was found: custom workers, caches and schedulers do not show up, so search the code before you rely on it. Then use the tables below.
 
 ## Where the schema lives
 

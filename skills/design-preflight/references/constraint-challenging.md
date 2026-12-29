@@ -34,7 +34,7 @@ Check whether a lower step solves the problem first:
 ### P-1: <proposal title>
 Rule affected: <file and rule, quoted briefly>
 Problem: <what fails, where (path:line), at what scale>
-Evidence: <measurement or calculation> (Measured / Observed / Estimated)
+Evidence: <measurement or calculation> (Measured / Read / Estimated)
 Proposal: <what to add or change, and its scope>
 Expected gain: <metric before → after, with confidence>
 Costs: <build effort, running cost, operations (deploys, monitoring, backups, on-call),

@@ -2,7 +2,7 @@
 
 > An example report for a made-up project, to show the output format. The paths, numbers and findings are illustrative.
 
-Source: Jira ACME-142 · Mode: pre · Date: 2026-11-12 · Scale assumed: 120 tenants, largest tenant 400k invoices
+Source: Jira ACME-142 · Mode: pre · Depth: Standard (new feature) · Date: 2026-11-12 · Scale assumed: 120 tenants, largest tenant 400k invoices
 
 ## What the ticket asks
 
@@ -13,35 +13,47 @@ Who uses it: finance managers in each tenant · Out of scope: PDF export
 
 The export can be built on the existing job worker, but as written it loads every invoice into memory inside the request and filters by a column with no index. Moving it to a background job with a streamed, keyset-paginated query is the one change that matters most.
 
-## Top findings
+## Findings
 
-| # | Severity | Finding | Evidence | Fix | Effort | Priority |
+| # | Severity | Finding | Where | Evidence | Effort | Status |
 |---|---|---|---|---|---|---|
-| 1 | Blocker | Export runs inside the HTTP request and loads all rows | `src/invoices/router.ts:88` (Observed) | Background job + streamed file | M | 10 |
-| 2 | Should | No index for `(tenant_id, issued_at)` | `prisma/schema.prisma:212`, EXPLAIN (Measured) | Composite index, created concurrently | S | 20 |
-| 3 | Should | N+1 on customer names | `src/invoices/service.ts:140` (Observed) | Join in one query | S | 16 |
+| 1 | Blocker | Export runs inside the HTTP request and loads all rows | `src/invoices/router.ts:88` | Read, High | M | Open |
+| 2 | Should | No index for `(tenant_id, issued_at)` | `prisma/schema.prisma:212` | Measured, High | S | Conflicts with PR #57 |
+| 3 | Should | N+1 on customer names | `src/invoices/service.ts:140` | Read, High | S | Open |
 
-### 1. Export runs inside the HTTP request
+**1. Export runs inside the HTTP request**
+- **Problem:** the "download button" maps naturally to a `GET` that builds the file in memory. For the largest tenant that is 400k rows, about 180 MB, and over a minute of work. The load balancer times out at 60 s, and two exports at once would exhaust a 512 MB container.
+- **Fix:** add an `invoice_export` job to the existing `jobs` table worker (`src/jobs/worker.ts`); stream rows to object storage in batches of 1,000; notify the user with a signed download link.
+- **Verify by:** an integration test with 50k seeded invoices; memory stays under 100 MB.
 
-- **Where:** `src/invoices/router.ts:88` · **Lens:** latency · **Evidence:** Observed
-- **Problem:** the spec's "download button" maps naturally to a `GET` that builds the file in memory. For the largest tenant that is 400k rows, about 180 MB, and over a minute of work.
-- **Why it matters here:** the load balancer times out at 60 s, and two exports at once would exhaust a 512 MB container.
-- **Fix:** add an `invoice_export` job to the existing `jobs` table worker (`src/jobs/worker.ts`); stream rows to object storage in batches of 1,000; email or notify a signed download link.
-- **Verify by:** integration test with 50k seeded invoices; memory stays under 100 MB.
-
-### 2. Missing composite index
-
-- **Where:** `prisma/schema.prisma:212` · **Lens:** db · **Evidence:** Measured
-- **Problem:** `WHERE tenant_id = $1 AND issued_at BETWEEN $2 AND $3` uses a sequential scan: 2.1 s on 3M rows locally.
-- **Fix:** `@@index([tenantId, issuedAt])`, created with `CREATE INDEX CONCURRENTLY` in a hand-edited migration. After: 14 ms.
+**2. Missing composite index**
+- **Problem:** `WHERE tenant_id = $1 AND issued_at BETWEEN $2 AND $3` uses a sequential scan: 2.1 s on 3M rows locally. PR #57 adds an index on `tenant_id` alone, which this one would make redundant.
+- **Fix:** `@@index([tenantId, issuedAt])` in place of the index in PR #57, created with `CREATE INDEX CONCURRENTLY` in a hand-edited migration. After: 14 ms.
 - **Verify by:** EXPLAIN shows an Index Scan.
 
-### 3. N+1 on customer names
-
-- **Where:** `src/invoices/service.ts:140` · **Lens:** db · **Evidence:** Observed
+**3. N+1 on customer names**
 - **Problem:** `customer` is loaded per invoice inside the loop: one query per row.
 - **Fix:** `include: { customer: { select: { name: true } } }` in the batch query.
-- **Verify by:** query count in the export test goes from N+1 to N/1000.
+- **Verify by:** the query count in the export test goes from N+1 to N/1000.
+
+## Implementation plan
+
+1. Agree one index with the author of PR #57 — `prisma/schema.prisma`
+2. Add the streamed, keyset-paginated query — `src/invoices/service.ts`
+3. Add the `invoice_export` job — `src/jobs/worker.ts`
+4. Add the endpoint that starts the job, with the role and tenant check — `src/invoices/router.ts`
+5. Add the button, with its "preparing" and "failed" states — `src/web/InvoiceList.tsx`
+
+- **Migration:** one index, created concurrently. Rollback: drop the index.
+- **Environment variables:** none; the storage bucket is already configured.
+- **Tests to write:** large export, wrong tenant refused, retry after a failed job (`src/invoices/export.test.ts`)
+- **Depends on / blocked by:** PR #57, and a decision on who may export.
+
+## In-flight work
+
+| PR | Item | Branch → base | Overlaps this spec | Note |
+|---|---|---|---|---|
+| #57 | ACME-140 (parent) | `acme-140-filters` → `main` | `prisma/schema.prisma` | Adds an index on `tenant_id` only; see finding 2 |
 
 ## Changes to propose for the spec
 

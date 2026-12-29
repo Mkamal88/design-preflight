@@ -2,6 +2,31 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- Review depth: Quick, Standard or Deep, chosen from the risk of the change, or set with `--quick` and `--deep`.
+- Frontend lens: reuse, state, request lifecycle, leaving the page, forms, accessibility, languages.
+- Implementation plan in reviews before implementation: files, order, migration, environment variables, tests, blockers.
+- Finding origin in `--diff` mode: `Introduced`, `Pre-existing` or `Integration conflict`.
+- Evidence labels that say what was really done: `Inferred`, `Read`, `Test run`, `Measured`, `Reproduced`, `Fix confirmed`.
+- `evals/scenarios.md`: six behaviour checks to run by hand before a release.
+
+### Changed
+
+- The report is shorter by default. The change map, alternatives and smaller findings appear in Deep reviews and saved reports.
+- Findings are sorted by severity and harm. The number score is used only in `--batch`.
+- Lenses run one after another; subagents are only for Deep reviews of a large area.
+- `--save` writes outside the repository unless the project profile names a folder.
+- "None found" from stack detection now means "search the code", so custom workers are not missed.
+
+### Fixed
+
+- `--diff` compared with the default branch even when the pull request targets another one.
+- `--diff` missed staged, unstaged and untracked work.
+- Inline review threads were not read, because `gh pr view --comments` leaves them out.
+
 ## [0.2.1] - 2026-11-13
 
 ### Added

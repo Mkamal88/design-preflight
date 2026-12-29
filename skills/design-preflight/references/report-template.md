@@ -1,11 +1,31 @@
 # Report template
 
-Fill in this structure. Leave out sections that are empty, except "Not checked".
+Pick the layout for the review depth. Leave out sections that are empty, except "Not checked". Say each thing once: the table is the index, and the text below it adds only what the table cannot hold.
+
+## Quick
 
 ````markdown
 # Design preflight: <ID> — <title>
 
-Source: <link> · Mode: <pre | diff | batch> · Date: <YYYY-MM-DD> · Scale assumed: <...>
+Source: <link> · Depth: Quick (<reason>) · Date: <YYYY-MM-DD>
+Base: <...> · Covered: <...>   (diff mode only)
+
+**What the ticket asks:** <one or two plain sentences>
+**Verdict: <Ready | Ready with changes | Needs rework>.** <One sentence.>
+
+- **Change:** `path:line` ...
+- **Watch out for:** <a finding with its evidence, or "nothing found">
+- **Test:** ...
+- **Not checked:** ...
+````
+
+## Standard (the default)
+
+````markdown
+# Design preflight: <ID> — <title>
+
+Source: <link> · Mode: <pre | diff> · Depth: <Standard | Deep> (<reason>) · Date: <YYYY-MM-DD> · Scale assumed: <...>
+Base: <origin/staging (from PR #n)> · Covered: <11 files: 8 committed, 2 unstaged, 1 untracked>   (diff mode only)
 
 ## What the ticket asks
 
@@ -16,29 +36,43 @@ Who uses it: <...> · Out of scope: <... only if the ticket says>
 
 <Two or three sentences: the main reason, and the single most important change.>
 
-## Top findings
+## Findings
 
-| # | Severity | Finding | Evidence | Fix | Effort | Priority | Status |
-|---|---|---|---|---|---|---|---|
-| 1 | Blocker | ... | `path:line` (Observed) | ... | S | 20 | Open |
+| # | Severity | Finding | Where | Evidence | Effort | Status |
+|---|---|---|---|---|---|---|
+| 1 | Blocker | ... | `path:line` | Read, High | S | Open |
 
-### 1. <finding title>
+(Up to 5 rows. In diff mode add an **Origin** column: Introduced / Pre-existing / Integration conflict.)
 
-- **Where:** `path:line` · **Lens:** db · **Evidence:** Measured / Observed / Inferred · **Status:** Open / In PR #n / Conflicts with PR #n
-- **Problem:** ...
-- **Why it matters here:** ... (at the stated scale)
+**1. <finding title>**
+- **Problem:** ... (and why it matters at the stated scale)
 - **Fix:** ... (specific: the index columns, the query, the function)
 - **Verify by:** the test or measurement that proves the fix
 
-(Up to 5 findings in this section.)
+(Details for Blocker and Should findings only. A Consider finding needs one line.)
+
+## Implementation plan (before implementation only)
+
+1. <step, in order> — `files`
+2. ...
+
+- **Migration:** <what, and the rollback, or "none">
+- **Environment variables:** <names and purpose, or "none">
+- **Tests to write:** <one per acceptance criterion, with the file>
+- **Depends on / blocked by:** <tickets, open pull requests, decisions, or "nothing">
+
+## Spec coverage (diff mode only)
+
+| Criterion | Implemented in | Tested in | Status |
+|---|---|---|---|
 
 ## In-flight work
 
-| PR | Item | Branch → base | Draft | Overlaps this spec | Note |
-|---|---|---|---|---|---|
-| #57 | ABC-120 (parent) | `abc-120-audit-model` → `main` | No | `prisma/schema.prisma` | Adds the same index as finding 3 |
+| PR | Item | Branch → base | Overlaps this spec | Note |
+|---|---|---|---|---|
+| #57 | ABC-120 (parent) | `abc-120-audit-model` → `main` | `prisma/schema.prisma` | Adds the same index as finding 3 |
 
-<Or: "No open pull requests found for ABC-123 or its N linked items (searched with gh).">
+<Or one line: "No open pull requests found for ABC-123 or its N linked items (searched with gh).">
 
 ## Changes to propose for the spec
 
@@ -48,8 +82,18 @@ Who uses it: <...> · Out of scope: <... only if the ticket says>
 
 ## Constraint-challenging proposals
 
-<Decision records from constraint-challenging.md, or: "None. Within-rules options are enough at this scale.">
+<Decision records from constraint-challenging.md. Leave the section out when there are none.>
 
+## Not checked
+
+<Lenses skipped and why; what needs measuring or a staging check, and how; access you did not have.>
+````
+
+## Extra sections for Deep and `--save`
+
+Add these at the end:
+
+````markdown
 ## Change map
 
 | Area | Files | Notes |
@@ -60,33 +104,31 @@ Who uses it: <...> · Out of scope: <... only if the ticket says>
 | Closest existing pattern | ... | |
 | Tests today | ... | |
 
-## Spec coverage (diff mode only)
+## Alternatives considered
 
-| Criterion | Implemented in | Tested in | Status |
-|---|---|---|---|
+<One line each: the option, and why it was not chosen.>
 
-## Not checked
-
-<Lenses skipped and why; what needs measuring and how; access you did not have.>
-
-## Appendix: other findings
+## Other findings
 
 <One line each: severity, finding, evidence, fix.>
 ````
 
+In a Standard report, end with one line instead when you left something out: "4 smaller findings and the change map are available: ask for the full report."
+
 ## Rules
 
 - "What the ticket asks" is at most three lines, in plain business language: no code, tables or endpoints, and no copy of the description or the acceptance criteria. It is your own understanding, so the reader can catch a misreading before the findings. If the goal is unclear or can be read two ways, write that here instead of guessing, and add it to "Changes to propose for the spec".
-- Sort by priority, with Blockers first.
+- Sort by severity, then by harm. Use the evidence labels from Step 7 of `SKILL.md`, and no number scores.
+- The plan contains real paths from the Change Map. If a Blocker has to be decided first, make that step 1.
 - A finding already fixed in an open pull request stays in the report with status `In PR #n`, so the reviewer of that pull request can check it.
 - A conflict between two open pull requests is a finding of its own.
 - One finding is one problem. Merge duplicates that came from different lenses.
 - Fixes are specific: name the columns, the query, the function, the file.
-- Keep it short. A reviewer should read the verdict and top findings in under three minutes.
+- Keep it short. A reviewer should read the verdict and findings in under three minutes.
 
 ## Batch mode
 
-One table, sorted by risk:
+One table. Items with a Blocker first, then by score (see `--batch` in `SKILL.md`):
 
-| Item | Verdict | Top risk | Effort | Full review? |
-|---|---|---|---|---|
+| Item | Verdict | Top risk | Effort | Score | Full review? |
+|---|---|---|---|---|---|
